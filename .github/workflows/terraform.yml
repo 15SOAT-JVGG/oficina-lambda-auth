@@ -231,14 +231,14 @@ jobs:
     name: Reconciliar Gateway após publicação
     needs: apply
     if: needs.apply.outputs.contracts_ready == 'true'
-    uses: 15SOAT-JVGG/oficina-infra-k8s/.github/workflows/reconcile.yml@699d721a9d4b416e33144161f29d7513c27ea5d9
+    uses: 15SOAT-JVGG/oficina-infra-k8s/.github/workflows/reconcile.yml@13537e4c0492bbb5250399849cf7e02a44909c92
     with:
       environment: ${{ inputs.environment || github.ref_name }}
       source_kind: lambda
       source_sha: ${{ github.sha }}
       # Mantém a reconciliação alinhada à infraestrutura ativa de homolog; uma revisão
       # antiga planejava remover ECR e EBS CSI do state compartilhado.
-      infra_ref: 699d721a9d4b416e33144161f29d7513c27ea5d9
+      infra_ref: 13537e4c0492bbb5250399849cf7e02a44909c92
       aws_region: ${{ vars.AWS_REGION || 'us-east-1' }}
       tf_state_bucket: ${{ vars.TF_STATE_BUCKET }}
       jwt_issuer: ${{ vars.JWT_ISSUER || 'oficina-api' }}
