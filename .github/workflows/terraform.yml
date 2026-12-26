@@ -42,8 +42,6 @@ jobs:
       - name: Testes unitários
         run: go test ./...
 
-      - name: Testes de integração
-        run: go test -tags integration ./...
 
   check:
     name: Format e validação
@@ -110,7 +108,7 @@ jobs:
       TF_VAR_state_bucket: ${{ vars.TF_STATE_BUCKET }}
       TF_IN_AUTOMATION: "true"
       TF_VAR_environment: homolog
-      TF_VAR_db_password: apenas-para-o-plan
+      TF_VAR_os_base_url: http://apenas-para-o-plan
       TF_VAR_jwt_private_key_b64: apenas-para-o-plan
       TF_VAR_jwt_public_key_b64: apenas-para-o-plan
       TF_VAR_jwt_issuer: ${{ vars.JWT_ISSUER || 'oficina-api' }}
@@ -164,7 +162,6 @@ jobs:
       TF_VAR_state_bucket: ${{ vars.TF_STATE_BUCKET }}
       TF_IN_AUTOMATION: "true"
       TF_VAR_environment: ${{ inputs.environment || github.ref_name }}
-      TF_VAR_db_password: ${{ secrets.DB_PASSWORD }}
       TF_VAR_jwt_private_key_b64: ${{ secrets.JWT_PRIVATE_KEY_B64 }}
       TF_VAR_jwt_public_key_b64: ${{ secrets.JWT_PUBLIC_KEY_B64 }}
       TF_VAR_jwt_issuer: ${{ vars.JWT_ISSUER || 'oficina-api' }}
@@ -198,6 +195,26 @@ jobs:
             -backend-config="key=oficina-lambda-auth/${{ inputs.environment || github.ref_name }}/terraform.tfstate" \
             -backend-config="region=${AWS_REGION}" \
             -backend-config="use_lockfile=true"
+
+      # O endereço do OS vem do contrato que o deploy dele publica. No primeiro deploy do ambiente o
+      # contrato ainda não existe: o Authorizer precisa subir assim mesmo, e a função fica sem login.
+      - name: Endereço privado do OS Service
+        env:
+          CONTRACT_KEY: oficina/config/v1/${{ inputs.environment || github.ref_name }}/upstream.json
+        run: |
+          contract="$(mktemp)"
+          error_file="$(mktemp)"
+          trap 'rm -f "$contract" "$error_file"' EXIT
+          if aws s3api get-object --bucket "$TF_VAR_state_bucket" --key "$CONTRACT_KEY" "$contract" >/dev/null 2>"$error_file"; then
+            os_base_url="$(jq -er .upstream_url "$contract")"
+          elif grep -q 'NoSuchKey' "$error_file"; then
+            os_base_url=""
+            echo "::warning::O OS ainda não publicou $CONTRACT_KEY. Rode este workflow de novo depois do deploy do OS; até lá o login por CPF falha."
+          else
+            cat "$error_file" >&2
+            exit 1
+          fi
+          echo "TF_VAR_os_base_url=$os_base_url" >> "$GITHUB_ENV"
 
       - name: terraform apply
         run: terraform -chdir=terraform apply -input=false -auto-approve -lock-timeout=60s

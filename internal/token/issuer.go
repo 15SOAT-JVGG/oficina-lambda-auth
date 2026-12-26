@@ -18,6 +18,14 @@ import (
 // CustomerRole é o papel que separa o cliente das rotas administrativas da API.
 const CustomerRole = "CUSTOMER"
 
+// ServiceRole identifica esta função no contrato privado do OS Service.
+const ServiceRole = "AUTH_LAMBDA"
+
+const (
+	serviceSubject  = "customer-auth"
+	serviceLifetime = time.Minute
+)
+
 const pkcs8PEMType = "PRIVATE KEY"
 
 type claims struct {
@@ -61,6 +69,26 @@ func (i *Issuer) IssueFor(customer auth.Customer) (auth.IssuedToken, error) {
 		Role:       CustomerRole,
 		ExpiresIn:  int64(i.lifetime.Seconds()),
 	}, nil
+}
+
+// IssueService assina o token com que a própria função consulta o OS. O papel não dá acesso a nenhuma
+// rota pública: o Authorizer só aceita papéis de usuário.
+func (i *Issuer) IssueService() (string, error) {
+	issuedAt := i.now()
+	signed, err := jwt.NewWithClaims(jwt.SigningMethodRS256, claims{
+		RegisteredClaims: jwt.RegisteredClaims{
+			Issuer:    i.issuer,
+			Subject:   serviceSubject,
+			ID:        uuid.NewString(),
+			IssuedAt:  jwt.NewNumericDate(issuedAt),
+			ExpiresAt: jwt.NewNumericDate(issuedAt.Add(serviceLifetime)),
+		},
+		Groups: []string{ServiceRole},
+	}).SignedString(i.key)
+	if err != nil {
+		return "", fmt.Errorf("assinar o token de serviço: %w", err)
+	}
+	return signed, nil
 }
 
 // ParsePrivateKey lê a chave no formato que a API usa: PKCS#8 em PEM.

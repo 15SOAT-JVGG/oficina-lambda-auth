@@ -15,18 +15,17 @@ variable "environment" {
 }
 
 variable "state_bucket" {
-  description = "Bucket S3 onde ficam os states dos repositórios de infraestrutura, lidos para descobrir banco, rede e API Gateway."
+  description = "Bucket S3 onde ficam os states dos repositórios de infraestrutura, lidos para descobrir rede e API Gateway."
   type        = string
 }
 
-variable "db_password" {
-  description = "Senha do banco do ambiente. Fornecida via TF_VAR_db_password (secret DB_PASSWORD do Environment), nunca versionada."
+variable "os_base_url" {
+  description = "URL do NLB interno do OS Service, lida pelo workflow do contrato upstream.json. Vazia só antes do primeiro deploy do OS; até lá a função recusa todo login."
   type        = string
-  sensitive   = true
 
   validation {
-    condition     = length(var.db_password) > 0
-    error_message = "A senha do banco não pode ser vazia."
+    condition     = var.os_base_url == "" || can(regex("^https?://[^/]+$", var.os_base_url))
+    error_message = "A URL do OS precisa ser http(s)://host, sem caminho."
   }
 }
 

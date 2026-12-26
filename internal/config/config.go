@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"math"
-	"net"
 	"net/url"
 	"strconv"
 	"strings"
@@ -13,22 +12,15 @@ import (
 )
 
 const (
-	defaultPort              = "5432"
-	defaultSSLMode           = "require"
 	defaultIssuer            = "oficina-api"
 	defaultExpirationMinutes = 60
 	// maxExpirationMinutes é o maior valor que ainda cabe em time.Duration sem estourar.
 	maxExpirationMinutes = int(math.MaxInt64 / int64(time.Minute))
 )
 
-// Config reúne tudo o que a função precisa para falar com o banco e assinar tokens.
+// Config reúne tudo o que a função precisa para consultar o OS Service e assinar tokens.
 type Config struct {
-	DBHost     string
-	DBPort     string
-	DBName     string
-	DBUsername string
-	DBPassword string
-	DBSSLMode  string
+	OSBaseURL string
 
 	JWTPrivateKeyPEM string
 	JWTIssuer        string
@@ -41,39 +33,31 @@ type Lookup func(key string) (string, bool)
 // FromEnv lê e valida a configuração. A chave privada chega em base64 porque variável de ambiente
 // não carrega quebra de linha de PEM com segurança.
 func FromEnv(lookup Lookup) (Config, error) {
-	// present trata valor só com espaços como ausente, mas devolve o valor original: a normalização
-	// fica a cargo de quem chama, porque a senha do banco não pode ser alterada.
-	present := func(key string) (string, bool) {
-		value, ok := lookup(key)
-		return value, ok && strings.TrimSpace(value) != ""
-	}
+	// Valor só com espaços conta como ausente.
 	get := func(key, fallback string) string {
-		if value, ok := present(key); ok {
-			return strings.TrimSpace(value)
+		value, _ := lookup(key)
+		if value = strings.TrimSpace(value); value != "" {
+			return value
 		}
 		return fallback
 	}
 
 	var problems []error
-	requiredRaw := func(key string) string {
-		value, ok := present(key)
-		if !ok {
+	required := func(key string) string {
+		value := get(key, "")
+		if value == "" {
 			problems = append(problems, fmt.Errorf("variável %s é obrigatória", key))
 		}
 		return value
 	}
-	required := func(key string) string {
-		return strings.TrimSpace(requiredRaw(key))
-	}
 
 	cfg := Config{
-		DBHost:     required("DB_HOST"),
-		DBPort:     get("DB_PORT", defaultPort),
-		DBName:     required("DB_NAME"),
-		DBUsername: required("DB_USERNAME"),
-		DBPassword: requiredRaw("DB_PASSWORD"),
-		DBSSLMode:  get("DB_SSLMODE", defaultSSLMode),
-		JWTIssuer:  get("JWT_ISSUER", defaultIssuer),
+		OSBaseURL: required("OS_BASE_URL"),
+		JWTIssuer: get("JWT_ISSUER", defaultIssuer),
+	}
+	if parsed, err := url.Parse(cfg.OSBaseURL); cfg.OSBaseURL != "" &&
+		(err != nil || parsed.Host == "" || (parsed.Scheme != "http" && parsed.Scheme != "https")) {
+		problems = append(problems, errors.New("OS_BASE_URL precisa ser uma URL http ou https"))
 	}
 
 	privateKey, err := decodePrivateKey(required("JWT_PRIVATE_KEY_B64"))
@@ -92,16 +76,4 @@ func FromEnv(lookup Lookup) (Config, error) {
 		return Config{}, errors.Join(problems...)
 	}
 	return cfg, nil
-}
-
-// ConnectionString monta a URL do Postgres escapando usuário e senha, que podem ter caracteres reservados.
-func (c Config) ConnectionString() string {
-	connection := url.URL{
-		Scheme:   "postgres",
-		User:     url.UserPassword(c.DBUsername, c.DBPassword),
-		Host:     net.JoinHostPort(c.DBHost, c.DBPort),
-		Path:     c.DBName,
-		RawQuery: url.Values{"sslmode": {c.DBSSLMode}}.Encode(),
-	}
-	return connection.String()
 }

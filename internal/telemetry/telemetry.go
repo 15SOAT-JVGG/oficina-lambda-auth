@@ -3,6 +3,7 @@ package telemetry
 
 import (
 	"context"
+	"net/http"
 	"strings"
 	"sync"
 	"time"
@@ -78,19 +79,21 @@ func Extract(ctx context.Context, headers map[string]string) context.Context {
 	return otel.GetTextMapPropagator().Extract(ctx, carrier)
 }
 
+// Inject propaga o contexto W3C para a chamada HTTP de saída.
+func Inject(ctx context.Context, headers http.Header) {
+	otel.GetTextMapPropagator().Inject(ctx, propagation.HeaderCarrier(headers))
+}
+
 // StartServer inicia o span da operação de autenticação.
 func StartServer(ctx context.Context, operation string) (context.Context, trace.Span) {
 	return otel.Tracer("customer-auth").Start(ctx, operation, trace.WithSpanKind(trace.SpanKindServer))
 }
 
-// StartDatabase inicia um span com atributos fixos, sem SQL ou dados de cliente.
-func StartDatabase(ctx context.Context, operation string) (context.Context, trace.Span) {
+// StartClient inicia o span da chamada ao OS Service, sem dados de cliente.
+func StartClient(ctx context.Context, operation string) (context.Context, trace.Span) {
 	return otel.Tracer("customer-auth").Start(ctx, operation,
 		trace.WithSpanKind(trace.SpanKindClient),
-		trace.WithAttributes(
-			attribute.String("db.system", "postgresql"),
-			attribute.String("db.operation.name", "SELECT"),
-		),
+		trace.WithAttributes(attribute.String("peer.service", "oficina-app")),
 	)
 }
 
