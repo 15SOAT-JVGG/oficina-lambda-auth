@@ -20,10 +20,7 @@ func env(values map[string]string) config.Lookup {
 
 func completeEnv() map[string]string {
 	return map[string]string{
-		"DB_HOST":             "db.internal",
-		"DB_NAME":             "oficina",
-		"DB_USERNAME":         "oficina_admin",
-		"DB_PASSWORD":         "s3cret",
+		"OS_BASE_URL":         "http://os.internal",
 		"JWT_PRIVATE_KEY_B64": base64.StdEncoding.EncodeToString([]byte(pemText)),
 	}
 }
@@ -34,7 +31,7 @@ func TestFromEnv(t *testing.T) {
 		if err != nil {
 			t.Fatalf("erro inesperado: %v", err)
 		}
-		if cfg.DBPort != "5432" || cfg.DBSSLMode != "require" || cfg.JWTIssuer != "oficina-api" {
+		if cfg.OSBaseURL != "http://os.internal" || cfg.JWTIssuer != "oficina-api" {
 			t.Errorf("defaults inesperados: %+v", cfg)
 		}
 		if cfg.TokenLifetime != 60*time.Minute {
@@ -47,8 +44,6 @@ func TestFromEnv(t *testing.T) {
 
 	t.Run("respeita os valores informados", func(t *testing.T) {
 		values := completeEnv()
-		values["DB_PORT"] = "6543"
-		values["DB_SSLMODE"] = "disable"
 		values["JWT_ISSUER"] = "outro"
 		values["JWT_EXPIRATION_MINUTES"] = "15"
 
@@ -56,7 +51,7 @@ func TestFromEnv(t *testing.T) {
 		if err != nil {
 			t.Fatalf("erro inesperado: %v", err)
 		}
-		if cfg.DBPort != "6543" || cfg.DBSSLMode != "disable" || cfg.JWTIssuer != "outro" || cfg.TokenLifetime != 15*time.Minute {
+		if cfg.JWTIssuer != "outro" || cfg.TokenLifetime != 15*time.Minute {
 			t.Errorf("valores ignorados: %+v", cfg)
 		}
 	})
@@ -66,7 +61,7 @@ func TestFromEnv(t *testing.T) {
 		if err == nil {
 			t.Fatal("esperado erro")
 		}
-		for _, name := range []string{"DB_HOST", "DB_NAME", "DB_USERNAME", "DB_PASSWORD", "JWT_PRIVATE_KEY_B64"} {
+		for _, name := range []string{"OS_BASE_URL", "JWT_PRIVATE_KEY_B64"} {
 			if !strings.Contains(err.Error(), name) {
 				t.Errorf("o erro deveria citar %s: %v", name, err)
 			}
@@ -75,10 +70,10 @@ func TestFromEnv(t *testing.T) {
 
 	t.Run("trata valor em branco como ausente", func(t *testing.T) {
 		values := completeEnv()
-		values["DB_HOST"] = "   "
+		values["OS_BASE_URL"] = "   "
 
-		if _, err := config.FromEnv(env(values)); err == nil || !strings.Contains(err.Error(), "DB_HOST") {
-			t.Errorf("esperado erro citando DB_HOST: %v", err)
+		if _, err := config.FromEnv(env(values)); err == nil || !strings.Contains(err.Error(), "OS_BASE_URL") {
+			t.Errorf("esperado erro citando OS_BASE_URL: %v", err)
 		}
 	})
 
@@ -111,53 +106,28 @@ func TestFromEnv(t *testing.T) {
 		}
 	})
 
-	t.Run("preserva espaços na senha do banco", func(t *testing.T) {
-		values := completeEnv()
-		values["DB_PASSWORD"] = " s3cret \n"
+	t.Run("recusa endereço do OS que não é URL http", func(t *testing.T) {
+		for _, invalid := range []string{"os.internal", "ftp://os.internal", "http://"} {
+			values := completeEnv()
+			values["OS_BASE_URL"] = invalid
 
-		cfg, err := config.FromEnv(env(values))
-		if err != nil {
-			t.Fatalf("erro inesperado: %v", err)
-		}
-		if cfg.DBPassword != " s3cret \n" {
-			t.Errorf("DBPassword = %q, a senha não pode ser alterada", cfg.DBPassword)
-		}
-	})
-
-	t.Run("trata senha em branco como ausente", func(t *testing.T) {
-		values := completeEnv()
-		values["DB_PASSWORD"] = "  "
-
-		if _, err := config.FromEnv(env(values)); err == nil || !strings.Contains(err.Error(), "DB_PASSWORD") {
-			t.Errorf("esperado erro citando DB_PASSWORD: %v", err)
+			if _, err := config.FromEnv(env(values)); err == nil || !strings.Contains(err.Error(), "OS_BASE_URL") {
+				t.Errorf("OS_BASE_URL=%q deveria ser recusado: %v", invalid, err)
+			}
 		}
 	})
 
 	t.Run("normaliza espaços nas demais variáveis", func(t *testing.T) {
 		values := completeEnv()
-		values["DB_HOST"] = " db.internal \n"
+		values["OS_BASE_URL"] = " http://os.internal \n"
 		values["JWT_PRIVATE_KEY_B64"] = " " + values["JWT_PRIVATE_KEY_B64"] + "\n"
 
 		cfg, err := config.FromEnv(env(values))
 		if err != nil {
 			t.Fatalf("erro inesperado: %v", err)
 		}
-		if cfg.DBHost != "db.internal" || cfg.JWTPrivateKeyPEM != pemText {
+		if cfg.OSBaseURL != "http://os.internal" || cfg.JWTPrivateKeyPEM != pemText {
 			t.Errorf("valores não normalizados: %+v", cfg)
 		}
 	})
-}
-
-func TestConnectionString(t *testing.T) {
-	cfg := config.Config{
-		DBHost: "db.internal", DBPort: "5432", DBName: "oficina",
-		DBUsername: "oficina_admin", DBPassword: "p@ss/w:rd?", DBSSLMode: "require",
-	}
-
-	got := cfg.ConnectionString()
-
-	want := "postgres://oficina_admin:p%40ss%2Fw%3Ard%3F@db.internal:5432/oficina?sslmode=require"
-	if got != want {
-		t.Errorf("ConnectionString() = %q, esperado %q", got, want)
-	}
 }

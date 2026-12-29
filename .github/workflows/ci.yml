@@ -38,7 +38,3 @@ jobs:
 
       - name: Testes unitários
         run: go test ./...
-
-      # O runner tem Docker: o teste sobe um Postgres real e exercita a consulta de verdade.
-      - name: Testes de integração
-        run: go test -tags integration ./...

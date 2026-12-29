@@ -148,3 +148,25 @@ func TestParsePrivateKey(t *testing.T) {
 		}
 	})
 }
+
+func TestIssueService(t *testing.T) {
+	key := newKey(t)
+	raw, err := token.NewIssuer(key, issuerName, time.Hour, func() time.Time { return fixedNow }).IssueService()
+	if err != nil {
+		t.Fatal(err)
+	}
+	parsed, err := jwt.Parse(raw, func(*jwt.Token) (any, error) { return &key.PublicKey, nil },
+		jwt.WithValidMethods([]string{"RS256"}), jwt.WithIssuer(issuerName),
+		jwt.WithTimeFunc(func() time.Time { return fixedNow }))
+	if err != nil {
+		t.Fatal(err)
+	}
+	claims := parsed.Claims.(jwt.MapClaims)
+	groups, _ := claims["groups"].([]any)
+	if len(groups) != 1 || groups[0] != token.ServiceRole {
+		t.Errorf("groups = %v", claims["groups"])
+	}
+	if expiresAt, _ := claims.GetExpirationTime(); expiresAt.Sub(fixedNow) != time.Minute {
+		t.Errorf("exp = %v, esperado 1 minuto", expiresAt)
+	}
+}

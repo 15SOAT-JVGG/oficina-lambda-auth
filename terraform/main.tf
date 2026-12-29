@@ -7,7 +7,7 @@ locals {
   k8s = data.terraform_remote_state.k8s.outputs
 }
 
-# O banco e a rede vêm do state do oficina-infra-db (um por ambiente); o API Gateway, do state do
+# A rede vem do state do oficina-infra-db (um por ambiente); o API Gateway, do state do
 # oficina-infra-k8s (um único, com um gateway por ambiente). A função não declara rede própria:
 # usa a VPC default, a mesma do cluster e do RDS.
 data "terraform_remote_state" "db" {
@@ -48,8 +48,8 @@ data "archive_file" "authorizer" {
   output_path = "${path.module}/../build/authorizer.zip"
 }
 
-# A função só fala com o Postgres, dentro da VPC. Sem NAT Gateway ela não alcança a internet, e
-# não precisa: não chama nenhum serviço externo.
+# A função só fala com o NLB interno do OS Service, dentro da VPC. Sem NAT Gateway ela não alcança a
+# internet, e não precisa: não chama nenhum serviço externo nem banco.
 resource "aws_security_group" "function" {
   name = local.function_name
   # A descrição de Security Group no EC2 só aceita ASCII; acento aqui derruba o apply.
@@ -57,12 +57,12 @@ resource "aws_security_group" "function" {
   vpc_id      = local.db.vpc_id
 }
 
-resource "aws_vpc_security_group_egress_rule" "postgres" {
+resource "aws_vpc_security_group_egress_rule" "os_service" {
   security_group_id = aws_security_group.function.id
-  description       = "PostgreSQL dentro da VPC"
+  description       = "NLB interno do OS Service"
   cidr_ipv4         = local.db.vpc_cidr_block
-  from_port         = 5432
-  to_port           = 5432
+  from_port         = 80
+  to_port           = 80
   ip_protocol       = "tcp"
 }
 
@@ -110,12 +110,7 @@ resource "aws_lambda_function" "auth" {
   # no Learner Lab.
   environment {
     variables = {
-      DB_HOST                     = local.db.db_address
-      DB_PORT                     = tostring(local.db.db_port)
-      DB_NAME                     = local.db.db_name
-      DB_USERNAME                 = local.db.db_username
-      DB_PASSWORD                 = var.db_password
-      DB_SSLMODE                  = "require"
+      OS_BASE_URL                 = var.os_base_url
       JWT_PRIVATE_KEY_B64         = var.jwt_private_key_b64
       JWT_ISSUER                  = var.jwt_issuer
       JWT_EXPIRATION_MINUTES      = tostring(var.jwt_expiration_minutes)
