@@ -12,7 +12,7 @@ import (
 	"github.com/15SOAT-JVGG/oficina-lambda-auth/internal/auth"
 	"github.com/15SOAT-JVGG/oficina-lambda-auth/internal/config"
 	"github.com/15SOAT-JVGG/oficina-lambda-auth/internal/handler"
-	"github.com/15SOAT-JVGG/oficina-lambda-auth/internal/postgres"
+	"github.com/15SOAT-JVGG/oficina-lambda-auth/internal/osapi"
 	"github.com/15SOAT-JVGG/oficina-lambda-auth/internal/telemetry"
 	"github.com/15SOAT-JVGG/oficina-lambda-auth/internal/token"
 )
@@ -49,9 +49,7 @@ func main() {
 		os.Exit(1)
 	}
 
-	service := auth.NewService(
-		postgres.NewCustomers(cfg.ConnectionString()),
-		token.NewIssuer(privateKey, cfg.JWTIssuer, cfg.TokenLifetime, time.Now),
-	)
+	issuer := token.NewIssuer(privateKey, cfg.JWTIssuer, cfg.TokenLifetime, time.Now)
+	service := auth.NewService(osapi.NewCustomers(cfg.OSBaseURL, issuer), issuer)
 	lambda.Start(handler.New(service, logger).Handle)
 }

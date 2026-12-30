@@ -155,3 +155,18 @@ func signClaims(t *testing.T, key *rsa.PrivateKey, claims Claims) string {
 func formatIdentity(format, token string) string {
 	return strings.Fields(format)[0] + " " + token
 }
+
+func TestHandleDeniesServiceToken(t *testing.T) {
+	key, _ := rsa.GenerateKey(rand.Reader, 2048)
+	validator, _ := New(&key.PublicKey, testIssuer)
+	claims := accessClaims()
+	claims.Groups = []string{"AUTH_LAMBDA"}
+
+	response, err := validator.Handle(context.Background(), Event{
+		IdentitySource: []string{"Bearer " + signClaims(t, key, claims)},
+	})
+
+	if err != nil || response.IsAuthorized {
+		t.Fatalf("Handle() = (%+v, %v): o token de serviço não pode passar pelo gateway", response, err)
+	}
+}
